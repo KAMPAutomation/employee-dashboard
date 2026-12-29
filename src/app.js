@@ -106,6 +106,109 @@ function picker(label) {
     h('option', { value: '' }, label), names().map((n) => h('option', { value: n }, n)));
 }
 
+// ---- Timeline ----------------------------------------------------------
+const DAY = 864e5;
+const LABEL_FONT = '600 13px Figtree, Roboto, "Segoe UI", system-ui, sans-serif';
+const pen = document.createElement('canvas').getContext('2d');
+const textWidth = (t) => { pen.font = LABEL_FONT; return pen.measureText(t).width; };
+const gap = (from, to) => Math.round((utc(to) - utc(from)) / DAY);
+const addDays = (iso, n) => new Date(utc(iso).getTime() + n * DAY).toISOString().slice(0, 10);
+// Bars show the part of a project name after its number; the full name is in the row label or details.
+const shortName = (p) => { const m = p.match(/^(.*?)[\s-]*\d{7}(?:\/\d{7})*\s*(.*)$/); return m ? (m[2] || m[1]).trim() : p; };
+
+let selected = null;
+function select(a) { selected = selected && selected.id === a.id ? null : a; showDetail(); }
+
+function showDetail() {
+  const old = document.getElementById('detail');
+  if (old) old.remove();
+  document.querySelectorAll('.bar').forEach((b) => b.setAttribute('aria-pressed', String(!!selected && b.dataset.id === selected.id)));
+  if (!selected) return;
+  const a = selected;
+  document.body.append(h('div', { id: 'detail', role: 'status' },
+    h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, [a.person, a.stage, range(a)].filter(Boolean).join(', '))),
+    h('button', { class: 'btn main', type: 'button', onclick: () => suggest(a.person, a) }, 'Suggest an edit'),
+    h('button', { class: 'btn', type: 'button', onclick: () => { selected = null; showDetail(); } }, 'Close')));
+}
+
+// rows: [{ label, sub, open, items }], text(a) gives the words on a bar
+function timeline(rows, text, corner) {
+  const first = lastWeek(S.today).start;
+  const last = addDays(S.today, 60);
+  const days = gap(first, last) + 1;
+  const room = root.clientWidth || innerWidth;
+  const phone = room < 700;
+  const side = phone ? 128 : 250;
+  const inner = Math.min(room, 1500) - (phone ? 32 : 48) - side - 2;
+  const w = Math.max(phone ? 16 : 14, inner / days);
+  const width = days * w;
+  const LANE = 32;
+
+  const weeks = [];
+  for (let d = 0; d < days; d += 7) weeks.push(d);
+  const now = gap(first, S.today);
+
+  const track = (items) => {
+    const lanes = [];
+    const placed = items.slice().sort((x, y) => x.start.localeCompare(y.start) || y.end.localeCompare(x.end)).map((a) => {
+      const from = Math.max(0, gap(first, a.start));
+      const to = Math.min(days - 1, gap(first, a.end));
+      const words = text(a);
+      const need = textWidth(words) + 14;
+      const barW = (to - from + 1) * w - 2;
+      // Keep room beside a short bar for its words, so current and coming work is always labelled.
+      const held = need <= barW || a.end < S.today ? to : to + Math.ceil(Math.min(need, 170) / w);
+      let n = lanes.findIndex((l) => l[l.length - 1].held < from);
+      if (n < 0) { n = lanes.length; lanes.push([]); }
+      const p = { a, from, to, held, n, words, need, barW };
+      lanes[n].push(p);
+      return p;
+    });
+    const bars = placed.map((p) => {
+      const { a, need, barW } = p;
+      const lane = lanes[p.n], i = lane.indexOf(p);
+      const right = ((lane[i + 1] ? lane[i + 1].from : days) - p.to - 1) * w - 4;
+      const left = (p.from - (lane[i - 1] ? lane[i - 1].held : -1) - 1) * w - 4;
+      let at = '', size = 0;
+      if (need <= barW) { at = 'in'; size = barW; }
+      else if (right >= need) { at = 'after'; size = need; }
+      else if (left >= need) { at = 'before'; size = need; }
+      else if (barW >= 44 && barW >= right) { at = 'in'; size = barW; }
+      else if (right >= 44) { at = 'after'; size = right; }
+      const kind = !work(a) ? 'away' : live(a) ? 'on' : a.end < S.today ? 'past' : 'next';
+      const full = [a.person, a.project, a.stage, range(a)].filter(Boolean).join(', ');
+      return h('button', { class: `bar ${kind}`, type: 'button', 'data-id': a.id, title: full, 'aria-label': full, 'aria-pressed': 'false', style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
+        at && h('span', { class: `words ${at}`, style: `width:${size}px` }, p.words));
+    });
+    return h('div', { class: 'track', style: `width:${width}px;min-height:${Math.max(1, lanes.length) * LANE + 8}px;--week:${7 * w}px;--day:${w}px` }, bars);
+  };
+
+  const box = h('div', { class: 'gantt', style: `--side:${side}px`, tabindex: '0', role: 'group', 'aria-label': 'Schedule timeline' },
+    h('div', { class: 'inner', style: `width:${side + width}px` },
+      h('div', { class: 'grow ghead' }, h('div', { class: 'side' }, corner),
+        h('div', { class: 'track', style: `width:${width}px` },
+          weeks.map((d) => h('span', { class: 'wk', style: `left:${d * w}px` }, day(addDays(first, d)))),
+          h('span', { class: 'pill', style: `left:${(now + 0.5) * w}px` }, 'Today'))),
+      rows.map((r) => h('div', { class: 'grow' },
+        h('div', { class: 'side' }, r.open ? h('button', { class: 'name', type: 'button', onclick: r.open }, r.label) : h('span', { class: 'name' }, r.label), r.sub && h('span', { class: 'soft' }, r.sub)),
+        track(r.items))),
+      h('div', { class: 'today', style: `left:${side + (now + 0.5) * w}px` })));
+  // On narrow screens start at today instead of last week.
+  if (inner < width - 1) requestAnimationFrame(() => { box.scrollLeft = Math.max(0, (now - 1) * w); });
+  return box;
+}
+
+const legend = () => h('div', { class: 'legend soft' },
+  h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
+  h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Time off'),
+  h('span', {}, 'Click a bar for details or to suggest an edit.'));
+
+const byProject = (list, make) => {
+  const map = new Map();
+  for (const a of list) map.set(a.project, [...(map.get(a.project) || []), a]);
+  return [...map].map(make);
+};
+
 function mine() {
   const who = S.person || S.me;
   if (!who) {
@@ -114,49 +217,40 @@ function mine() {
   }
   const all = S.items.filter((a) => a.person === who);
   const wk = lastWeek(S.today);
-  const off = all.filter((a) => !work(a) && a.end >= S.today);
-  return h('div', { class: 'narrow' },
+  const on = all.filter((a) => work(a) && live(a));
+  const rows = byProject(all.filter(work), ([label, items]) => ({ label, items }));
+  const off = all.filter((a) => !work(a));
+  if (off.length) rows.push({ label: 'Time off', items: off });
+  return h('div', {},
     h('div', { class: 'who' }, h('h2', {}, who), off.some(live) && h('span', { class: 'off' }, 'Off today'),
       S.person && S.person !== S.me && h('button', { class: 'link', type: 'button', onclick: () => { S.person = ''; render(); } }, S.me ? 'Back to my schedule' : 'Pick someone else'),
       h('button', { class: 'btn main push', type: 'button', onclick: () => suggest(who) }, 'Something missing?')),
-    panel('Now', '', all.filter((a) => work(a) && live(a)), 'Nothing scheduled today.', who, 'now'),
-    panel('Last week', `${day(wk.start)} to ${day(wk.end)}. Is this what you worked on?`, all.filter((a) => a.start <= wk.end && a.end >= wk.start), 'Nothing was scheduled last week.', who),
-    panel('Coming up', '', all.filter((a) => work(a) && later(a)), 'Nothing else scheduled.', who),
-    off.length > 0 && panel('Time off', '', off, '', who),
-    h('p', { class: 'soft' }, 'Suggestions are reviewed before anything on the schedule changes.'));
+    h('p', { class: 'nowline' }, on.length ? ['Today: ', h('b', {}, on.map((a) => a.project + (a.stage ? ` (${a.stage})` : '')).join(', '))] : 'Nothing scheduled today.'),
+    timeline(rows, (a) => (work(a) ? a.stage || shortName(a.project) : 'Off'), 'Project'),
+    legend(),
+    h('div', { class: 'narrow' },
+      panel('Last week', `${day(wk.start)} to ${day(wk.end)}. Is this what you worked on?`, all.filter((a) => a.start <= wk.end && a.end >= wk.start), 'Nothing was scheduled last week.', who),
+      h('p', { class: 'soft' }, 'Suggestions are reviewed before anything on the schedule changes.')));
 }
-
-const lines = (list, empty) => (list.length ? list.map((a) => h('div', { class: 'item' }, h('span', { class: 'proj' }, a.project), h('span', { class: 'soft' }, detail(a)))) : h('div', { class: 'soft' }, empty));
 
 function everyone(list) {
   const q = S.q.trim().toLowerCase();
-  const cards = [...new Set(list.map((a) => a.person))].sort((a, b) => a.localeCompare(b)).map((n) => {
-    const all = list.filter((a) => a.person === n);
-    if (!all.some((a) => a.end >= S.today)) return null;
-    if (q && !n.toLowerCase().includes(q) && !all.some((a) => a.end >= S.today && a.project.toLowerCase().includes(q))) return null;
-    const off = all.filter((a) => !work(a) && a.end >= S.today);
-    return h('button', { class: 'card', type: 'button', onclick: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } },
-      h('div', { class: 'hd' }, h('b', {}, n), h('span', { class: 'soft' }, (all.find((a) => a.disc) || {}).disc), off.some(live) && h('span', { class: 'off' }, 'Off today')),
-      h('div', { class: 'lab' }, 'Now'), lines(all.filter((a) => work(a) && live(a)), 'Nothing scheduled today'),
-      h('div', { class: 'lab' }, 'Next'), lines(all.filter((a) => work(a) && later(a)).slice(0, 2), 'Nothing else scheduled'),
-      off.length > 0 && [h('div', { class: 'lab' }, 'Time off'), h('div', { class: 'soft' }, off.map(range).join(', '))]);
+  const rows = [...new Set(list.map((a) => a.person))].sort((a, b) => a.localeCompare(b)).map((n) => {
+    const items = list.filter((a) => a.person === n);
+    if (!items.some((a) => a.end >= S.today)) return null;
+    if (q && !n.toLowerCase().includes(q) && !items.some((a) => a.end >= S.today && a.project.toLowerCase().includes(q))) return null;
+    return { label: n, sub: (items.find((a) => a.disc) || {}).disc, items, open: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } };
   }).filter(Boolean);
-  return cards.length ? h('div', { class: 'grid' }, cards) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
+  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Off'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
 }
 
 function projects(list) {
   const q = S.q.trim().toLowerCase();
-  const cur = list.filter((a) => work(a) && a.end >= S.today);
-  const row = (a) => h('div', { class: 'item' }, h('span', { class: 'proj' }, a.person), h('span', { class: 'soft' }, detail(a)));
-  const cards = [...new Set(cur.map((a) => a.project))].sort((a, b) => a.localeCompare(b)).map((n) => {
-    const all = cur.filter((a) => a.project === n);
-    if (q && !n.toLowerCase().includes(q) && !all.some((a) => a.person.toLowerCase().includes(q))) return null;
-    const on = all.filter(live), next = all.filter(later);
-    return h('section', { class: 'card' }, h('div', { class: 'hd' }, h('b', {}, n)),
-      h('div', { class: 'lab' }, 'On it now'), on.length ? on.map(row) : h('div', { class: 'soft' }, 'No one today'),
-      next.length > 0 && [h('div', { class: 'lab' }, 'Coming up'), next.map(row)]);
-  }).filter(Boolean);
-  return cards.length ? h('div', { class: 'grid' }, cards) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
+  const rows = byProject(list.filter(work), ([label, items]) => ({ label, items }))
+    .filter((r) => r.items.some((a) => a.end >= S.today))
+    .filter((r) => !q || r.label.toLowerCase().includes(q) || r.items.some((a) => a.person.toLowerCase().includes(q)))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => [a.person, a.stage].filter(Boolean).join(', '), 'Project')) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
 }
 
 function body() {
@@ -167,9 +261,10 @@ function body() {
 }
 
 let out;
-function refreshBody() { const b = body(); out.replaceWith(b); out = b; }
+function refreshBody() { selected = null; const b = body(); out.replaceWith(b); out = b; showDetail(); }
 
 function render() {
+  selected = null;
   const tab = (id, label) => h('button', { type: 'button', 'aria-current': String(S.view === id), onclick: () => { S.view = id; S.person = ''; render(); } }, label);
   out = body();
   root.replaceChildren(h('div', { class: 'wrap' },
@@ -183,11 +278,15 @@ function render() {
       h('select', { 'aria-label': 'Discipline', onchange: (e) => { S.disc = e.target.value; refreshBody(); } },
         h('option', { value: '' }, 'All disciplines'), DISCS.map((d) => h('option', { value: d, selected: S.disc === d }, d === 'Application' ? 'Application Engineering' : d)))),
     out));
+  showDetail();
 }
 
 monday.listen('context', (r) => { document.documentElement.dataset.theme = r.data && /dark|black/.test(r.data.theme || '') ? 'dark' : 'light'; });
 S.today = todayISO();
 render();
 load();
-// Don't redraw while someone is typing in the search box.
-setInterval(() => { if (!(document.activeElement && document.activeElement.type === 'search')) load(); }, 10 * 60 * 1000);
+// Don't redraw while someone is typing in the search box or has a bar open.
+setInterval(() => { if (!selected && !(document.activeElement && document.activeElement.type === 'search')) load(); }, 10 * 60 * 1000);
+let lastWidth = innerWidth, resizing;
+addEventListener('resize', () => { if (innerWidth === lastWidth) return; lastWidth = innerWidth; clearTimeout(resizing); resizing = setTimeout(() => { if (S.items) refreshBody(); }, 150); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) { selected = null; showDetail(); } });
