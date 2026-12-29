@@ -1,0 +1,7 @@
+{
+  "name": "employee-dashboard",
+  "private": true,
+  "scripts": { "build": "esbuild src/app.js --bundle --minify --target=es2020 --outfile=app.js" },
+  "dependencies": { "monday-sdk-js": "0.5.5" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
