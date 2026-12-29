@@ -258,7 +258,7 @@ const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
   h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Time off'),
   (S.seesAll || S.me) && h('span', {}, h('b', { class: 'n' }, '12'), S.seesAll ? "Posts and task edits on the project's TT board during the bar's dates" : "Your posts and task edits on the project's TT board. Only you and managers see these."),
-  h('span', {}, 'Click a bar for details or to suggest an edit.'));
+  h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a bar for details or to suggest an edit.' : 'Click a bar for details or to suggest an edit.'));
 
 const byProject = (list, make) => {
   const map = new Map();
