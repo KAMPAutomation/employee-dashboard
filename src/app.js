@@ -2,7 +2,7 @@ import mondaySdk from 'monday-sdk-js';
 const monday = mondaySdk();
 const BOARD = '18445759690';
 const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
-const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny', key: 'text_mmafdb2b' };
+const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny', key: 'text_mmafdb2b', posts: 'numeric_mmag9naf', edits: 'numeric_mmag7j63' };
 const DISCS = ['Mechanical', 'Controls', 'Assembly', 'Application'];
 
 const S = { items: null, error: '', view: 'mine', me: '', login: '', opened: false, person: '', q: '', disc: '', today: '' };
@@ -68,7 +68,8 @@ async function load() {
     S.items = raw.map((i) => {
       const v = Object.fromEntries(i.column_values.map((c) => [c.id, c.text || '']));
       const [start, end] = v[COL.dates].split(' - ');
-      return { id: i.id, row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
+      const num = (c) => (v[c] === '' || v[c] == null ? null : Number(v[c]));
+      return { posts: num(COL.posts), edits: num(COL.edits), id: i.id, row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
     S.login = d.me.name;
     const opening = !S.opened;
@@ -97,6 +98,10 @@ function suggest(person, a) {
 }
 
 const detail = (a) => [a.stage, range(a)].filter(Boolean).join(', ');
+// Work logged on the project's TT board during the bar's dates. null means it isn't tracked for this bar.
+const tally = (a) => (a.posts == null && a.edits == null ? null : (a.posts || 0) + (a.edits || 0));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const tallyWords = (a) => (tally(a) == null ? '' : `${plural(a.posts || 0, 'post', 'posts')} and ${plural(a.edits || 0, 'task edit', 'task edits')} on the TT board`);
 const names = () => [...new Set(S.items.map((a) => a.person))].sort((a, b) => a.localeCompare(b));
 
 function panel(title, note, list, empty, person, cls) {
@@ -104,7 +109,7 @@ function panel(title, note, list, empty, person, cls) {
     h('div', { class: 'top' }, h('h3', {}, title), note && h('span', { class: 'soft' }, note)),
     list.length
       ? h('ul', { class: 'rows' }, list.map((a) => h('li', {},
-        h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, detail(a))),
+        h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, detail(a), tally(a) != null && h('div', {}, tallyWords(a)))),
         h('button', { class: 'btn', type: 'button', 'aria-label': `Suggest an edit to ${a.project}, ${range(a)}`, onclick: () => suggest(person, a) }, 'Suggest an edit'))))
       : h('div', { class: 'soft' }, empty));
 }
@@ -134,7 +139,7 @@ function showDetail() {
   if (!selected) return;
   const a = selected;
   document.body.append(h('div', { id: 'detail', role: 'status' },
-    h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, [a.person, a.stage, range(a)].filter(Boolean).join(', '))),
+    h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, [a.person, a.stage, range(a)].filter(Boolean).join(', '), tally(a) != null && h('div', {}, tallyWords(a)))),
     h('button', { class: 'btn main', type: 'button', onclick: () => suggest(a.person, a) }, 'Suggest an edit'),
     h('button', { class: 'btn', type: 'button', onclick: () => { selected = null; showDetail(); } }, 'Close')));
 }
@@ -162,18 +167,20 @@ function timeline(rows, text, corner) {
       const from = Math.max(0, gap(first, a.start));
       const to = Math.min(days - 1, gap(first, a.end));
       const words = text(a);
-      const need = textWidth(words) + 14;
+      const count = tally(a);
+      const chip = count == null ? 0 : textWidth(String(count)) + 16;
+      const need = textWidth(words) + 14 + chip;
       const barW = (to - from + 1) * w - 2;
       // Keep room beside a short bar for its words, so current and coming work is always labelled.
       const held = need <= barW || a.end < S.today ? to : to + Math.ceil(Math.min(need, 170) / w);
       let n = lanes.findIndex((l) => l[l.length - 1].held < from);
       if (n < 0) { n = lanes.length; lanes.push([]); }
-      const p = { a, from, to, held, n, words, need, barW };
+      const p = { a, from, to, held, n, words, count, chip, need, barW };
       lanes[n].push(p);
       return p;
     });
     const bars = placed.map((p) => {
-      const { a, need, barW } = p;
+      const { a, need, barW, count, chip } = p;
       const lane = lanes[p.n], i = lane.indexOf(p);
       const right = ((lane[i + 1] ? lane[i + 1].from : days) - p.to - 1) * w - 4;
       const left = (p.from - (lane[i - 1] ? lane[i - 1].held : -1) - 1) * w - 4;
@@ -181,12 +188,13 @@ function timeline(rows, text, corner) {
       if (need <= barW) { at = 'in'; size = barW; }
       else if (right >= need) { at = 'after'; size = need; }
       else if (left >= need) { at = 'before'; size = need; }
-      else if (barW >= 44 && barW >= right) { at = 'in'; size = barW; }
-      else if (right >= 44) { at = 'after'; size = right; }
+      else if (barW >= 44 + chip && barW >= right) { at = 'in'; size = barW; }
+      else if (right >= 44 + chip) { at = 'after'; size = right; }
+      else if (chip && barW >= chip - 2) { at = 'in only'; size = barW; }
       const kind = !work(a) ? 'away' : live(a) ? 'on' : a.end < S.today ? 'past' : 'next';
-      const full = [a.person, a.project, a.stage, range(a)].filter(Boolean).join(', ');
+      const full = [a.person, a.project, a.stage, range(a), tallyWords(a)].filter(Boolean).join(', ');
       return h('button', { class: `bar ${kind}`, type: 'button', 'data-id': a.id, title: full, 'aria-label': full, 'aria-pressed': 'false', style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
-        at && h('span', { class: `words ${at}`, style: `width:${size}px` }, p.words));
+        at && h('span', { class: `words ${at}`, style: `width:${size}px` }, at !== 'in only' && h('span', { class: 't' }, p.words), count != null && h('span', { class: 'n' }, String(count))));
     });
     return h('div', { class: 'track', style: `width:${width}px;min-height:${Math.max(1, lanes.length) * LANE + 8}px;--week:${7 * w}px;--day:${w}px` }, bars);
   };
@@ -209,6 +217,7 @@ function timeline(rows, text, corner) {
 const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
   h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Time off'),
+  h('span', {}, h('b', { class: 'n' }, '12'), "Posts and task edits on the project's TT board during the bar's dates"),
   h('span', {}, 'Click a bar for details or to suggest an edit.'));
 
 const byProject = (list, make) => {
