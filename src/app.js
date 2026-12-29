@@ -1,5 +1,6 @@
 import mondaySdk from 'monday-sdk-js';
 import { ownActivity } from './activity.js';
+import { slideWindow, suggestionText } from './slide.js';
 const monday = mondaySdk();
 const BOARD = '18445759690';
 const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
@@ -38,6 +39,7 @@ const lastWeek = (today) => {
 const work = (a) => a.type !== 'Time off';
 const live = (a) => a.start <= S.today && a.end >= S.today;
 const later = (a) => a.start > S.today;
+const kindOf = (a) => (!work(a) ? 'away' : live(a) ? 'on' : a.end < S.today ? 'past' : 'next');
 // Match a monday account to a schedule name. Falls back to same last name and first initial
 // (short names), but only when exactly one person fits.
 function matchPerson(account, people) {
@@ -150,7 +152,7 @@ function panel(title, note, list, empty, person, cls) {
     list.length
       ? h('ul', { class: 'rows' }, list.map((a) => h('li', {},
         h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, detail(a), tally(a) != null && h('div', {}, tallyWords(a)))),
-        h('button', { class: 'btn', type: 'button', 'aria-label': `Suggest an edit to ${a.project}, ${range(a)}`, onclick: () => suggest(person, a) }, 'Suggest an edit'))))
+        h('button', { class: 'btn', type: 'button', 'aria-label': `Suggest an edit to ${a.project}, ${range(a)}`, onclick: () => select(a) }, 'Suggest an edit'))))
       : h('div', { class: 'soft' }, empty));
 }
 
@@ -172,16 +174,29 @@ const shortName = (p) => { const m = p.match(/^(.*?)[\s-]*\d{7}(?:\/\d{7})*\s*(.
 let selected = null;
 function select(a) { selected = selected && selected.id === a.id ? null : a; showDetail(); }
 
+const shut = () => { const id = selected && selected.id; selected = null; showDetail(); const b = [...document.querySelectorAll('.bar')].find((x) => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); };
+
 function showDetail() {
-  const old = document.getElementById('detail');
+  const old = document.getElementById('shade');
   if (old) old.remove();
   document.querySelectorAll('.bar').forEach((b) => b.setAttribute('aria-pressed', String(!!selected && b.dataset.id === selected.id)));
   if (!selected) return;
   const a = selected;
-  document.body.append(h('div', { id: 'detail', role: 'status' },
-    h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, [a.person, a.stage, range(a)].filter(Boolean).join(', '), tally(a) != null && h('div', {}, tallyWords(a)))),
-    h('button', { class: 'btn main', type: 'button', onclick: () => suggest(a.person, a) }, 'Suggest an edit'),
-    h('button', { class: 'btn', type: 'button', onclick: () => { selected = null; showDetail(); } }, 'Close')));
+  const { box, draw } = slideWindow({
+    h, a, today: S.today, title: a.project, kind: kindOf(a), tools: { gap, addDays, day },
+    info: h('div', { class: 'soft' }, [a.person, a.stage].filter(Boolean).join(', '), tally(a) != null && h('div', {}, tallyWords(a))),
+    send: (change) => post(a, change), form: () => suggest(a.person, a), close: shut,
+  });
+  document.body.append(h('div', { id: 'shade', onclick: (e) => { if (e.target.id === 'shade') shut(); } }, box));
+  draw();
+  box.querySelector('.sw-body').focus({ preventScroll: true });
+}
+
+// Posts the suggestion as a comment on this schedule row, from the viewer's own monday login.
+async function post(a, change) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const body = suggestionText(esc, [a.person, a.project, a.stage, range(a)].filter(Boolean).join(', '), change);
+  await api('mutation($i:ID!,$b:String!){create_update(item_id:$i,body:$b){id}}', { i: a.id, b: body });
 }
 
 // rows: [{ label, sub, open, items }], text(a) gives the words on a bar
@@ -231,7 +246,7 @@ function timeline(rows, text, corner) {
       else if (barW >= 44 + chip && barW >= right) { at = 'in'; size = barW; }
       else if (right >= 44 + chip) { at = 'after'; size = right; }
       else if (chip && barW >= chip - 2) { at = 'in only'; size = barW; }
-      const kind = !work(a) ? 'away' : live(a) ? 'on' : a.end < S.today ? 'past' : 'next';
+      const kind = kindOf(a);
       const full = [a.person, a.project, a.stage, range(a), tallyWords(a)].filter(Boolean).join(', ');
       return h('button', { class: `bar ${kind}`, type: 'button', 'data-id': a.id, title: full, 'aria-label': full, 'aria-pressed': 'false', style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
         at && h('span', { class: `words ${at}`, style: `width:${size}px` }, at !== 'in only' && h('span', { class: 't' }, p.words), count != null && h('span', { class: 'n' }, String(count))));
@@ -258,7 +273,7 @@ const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
   h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Vacation'),
   (S.seesAll || S.me) && h('span', {}, h('b', { class: 'n' }, '12'), S.seesAll ? "Posts and task edits on the project's TT board during the bar's dates" : "Your posts and task edits on the project's TT board. Only you and managers see these."),
-  h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a bar for details or to suggest an edit.' : 'Click a bar for details or to suggest an edit.'));
+  h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a bar to see details or suggest different dates.' : 'Click a bar to see details or suggest different dates.'));
 
 const byProject = (list, make) => {
   const map = new Map();
@@ -347,4 +362,4 @@ load();
 setInterval(() => { if (!selected && !(document.activeElement && document.activeElement.type === 'search')) load(); }, 10 * 60 * 1000);
 let lastWidth = innerWidth, resizing;
 addEventListener('resize', () => { if (innerWidth === lastWidth) return; lastWidth = innerWidth; clearTimeout(resizing); resizing = setTimeout(() => { if (S.items) refreshBody(); }, 150); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) { selected = null; showDetail(); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) shut(); });
