@@ -5,7 +5,7 @@ const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
 const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny' };
 const DISCS = ['Mechanical', 'Controls', 'Assembly', 'Application'];
 
-const S = { items: null, error: '', view: 'mine', me: '', person: '', q: '', disc: '', today: '' };
+const S = { items: null, error: '', view: 'mine', me: '', login: '', person: '', q: '', disc: '', today: '' };
 const root = document.getElementById('app');
 
 const h = (tag, props = {}, ...kids) => {
@@ -70,7 +70,8 @@ async function load() {
       const [start, end] = v[COL.dates].split(' - ');
       return { id: i.id, project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
-    S.me = matchPerson(d.me.name, names());
+    S.login = d.me.name;
+    S.me = matchPerson(S.login, names());
     S.error = '';
   } catch (e) {
     console.error(e);
@@ -212,8 +213,9 @@ const byProject = (list, make) => {
 function mine() {
   const who = S.person || S.me;
   if (!who) {
-    return h('div', { class: 'panel narrow' }, h('h2', {}, "You're not on the schedule right now"),
-      h('p', { class: 'soft' }, "Nothing is assigned to your name from last week through the next 60 days. You can still look at someone else's schedule."), picker('Pick a person'));
+    return h('div', { class: 'panel narrow' }, h('h2', {}, `${S.login}, you're not on the schedule right now`),
+      h('p', { class: 'soft' }, "Nothing is assigned to your name from last week through the next 60 days. You can still look at someone else's schedule."),
+      h('div', { class: 'tools' }, picker('Pick a person'), h('button', { class: 'btn', type: 'button', onclick: () => { S.view = 'people'; render(); } }, 'See everyone')));
   }
   const all = S.items.filter((a) => a.person === who);
   const wk = lastWeek(S.today);
