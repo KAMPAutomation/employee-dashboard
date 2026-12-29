@@ -199,21 +199,53 @@ async function post(a, change) {
   await api('mutation($i:ID!,$b:String!){create_update(item_id:$i,body:$b){id}}', { i: a.id, b: body });
 }
 
+// How far each view reaches and the narrowest a day may get before the chart scrolls sideways.
+const ZOOM = {
+  day: { label: 'Days', wide: 74, phone: 46, end: () => addDays(S.today, 60) },
+  week: { label: 'Weeks', wide: 14, phone: 16, end: () => addDays(S.today, 60) },
+  month: { label: 'Months', wide: 5, phone: 5, end: () => monthEnd(5) },
+  quarter: { label: 'Quarters', wide: 2.6, phone: 2.4, end: () => monthEnd(9 + 2 - (utc(S.today).getUTCMonth() % 3)) },
+};
+const monthEnd = (n) => { const d = utc(S.today); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n + 1, 0, 12)).toISOString().slice(0, 10); };
+let zoom = 'week';
+try { const z = localStorage.getItem('zoom'); if (ZOOM[z]) zoom = z; } catch { /* storage can be blocked; start on weeks */ }
+const zoomPicker = () => h('label', { class: 'zoom soft' }, 'View by', h('select', {
+  onchange: (e) => { zoom = e.target.value; try { localStorage.setItem('zoom', zoom); } catch { /* not remembered */ } refreshBody(); const s = document.querySelector('.zoom select'); if (s) s.focus({ preventScroll: true }); },
+}, Object.entries(ZOOM).map(([id, z]) => h('option', { value: id, selected: id === zoom }, z.label))));
+
+// Lines and names along the top: every day, every Monday, or the first of every month.
+function ticksFor(first, days, phone) {
+  const out = [];
+  for (let d = 0; d < days; d++) {
+    const iso = addDays(first, d), date = utc(iso);
+    const say = (o) => date.toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
+    if (zoom === 'day') out.push({ d, text: say(phone ? { month: 'numeric', day: 'numeric' } : { weekday: 'short', month: 'numeric', day: 'numeric' }).replace(',', '') });
+    else if (zoom === 'week') { if (d % 7 === 0) out.push({ d, text: day(iso) }); }
+    else if (d === 0 || iso.endsWith('-01')) out.push({ d, text: say(zoom === 'month' && (d === 0 || iso.slice(5, 7) === '01') ? { month: 'short', year: 'numeric' } : { month: 'short' }), quarter: `Q${Math.floor(date.getUTCMonth() / 3) + 1} ${date.getUTCFullYear()}` });
+  }
+  return out;
+}
+
 // rows: [{ label, sub, open, items }], text(a) gives the words on a bar
 function timeline(rows, text, corner) {
   const first = lastWeek(S.today).start;
-  const last = addDays(S.today, 60);
+  const last = ZOOM[zoom].end();
+  const far = zoom === 'month' || zoom === 'quarter';
   const days = gap(first, last) + 1;
   const room = root.clientWidth || innerWidth;
   const phone = room < 700;
   const side = phone ? 128 : 250;
   const inner = Math.min(room, 1500) - (phone ? 32 : 48) - side - 2;
-  const w = Math.max(phone ? 16 : 14, inner / days);
+  const w = Math.max(phone ? ZOOM[zoom].phone : ZOOM[zoom].wide, inner / days);
   const width = days * w;
   const LANE = 32;
 
-  const weeks = [];
-  for (let d = 0; d < days; d += 7) weeks.push(d);
+  const beyond = rows.flatMap((r) => r.items).filter((a) => a.start > last).length;
+  rows = rows.map((r) => ({ ...r, items: r.items.filter((a) => a.start <= last && a.end >= first) })).filter((r) => r.items.length);
+  const ticks = ticksFor(first, days, phone);
+  const fits = (list, key) => list.filter((k, i) => (((list[i + 1] ? list[i + 1].d : days) - k.d) * w) > textWidth(k[key]) + 5);
+  const quarters = zoom === 'quarter' ? ticks.filter((k, i) => !i || k.quarter !== ticks[i - 1].quarter) : [];
+  const head = quarters.length ? 68 : 46;
   const now = gap(first, S.today);
 
   const track = (items) => {
@@ -225,9 +257,10 @@ function timeline(rows, text, corner) {
       const count = tally(a);
       const chip = count == null ? 0 : textWidth(String(count)) + 16;
       const need = textWidth(words) + 14 + chip;
-      const barW = (to - from + 1) * w - 2;
+      const barW = Math.max(4, (to - from + 1) * w - 2);
       // Keep room beside a short bar for its words, so current and coming work, and any bar with activity, is always labelled.
-      const held = need <= barW || (a.end < S.today && !count) ? to : to + Math.ceil(Math.min(need, 170) / w);
+      // Zoomed out there isn't room for every name, so only the activity number is kept.
+      const held = need <= barW || (a.end < S.today && !count) ? to : to + Math.ceil((far ? chip : Math.min(need, 170)) / w);
       let n = lanes.findIndex((l) => l[l.length - 1].held < from);
       if (n < 0) { n = lanes.length; lanes.push([]); }
       const p = { a, from, to, held, n, words, count, chip, need, barW };
@@ -238,7 +271,7 @@ function timeline(rows, text, corner) {
       const { a, need, barW, count, chip } = p;
       const lane = lanes[p.n], i = lane.indexOf(p);
       const right = ((lane[i + 1] ? lane[i + 1].from : days) - p.to - 1) * w - 4;
-      const left = (p.from - (lane[i - 1] ? lane[i - 1].held : -1) - 1) * w - 4;
+      const left = p.from * w - (lane[i - 1] ? lane[i - 1].used : 0) - 6; // room left over after the previous bar and its words
       let at = '', size = 0;
       if (need <= barW) { at = 'in'; size = barW; }
       else if (right >= need) { at = 'after'; size = need; }
@@ -246,27 +279,32 @@ function timeline(rows, text, corner) {
       else if (barW >= 44 + chip && barW >= right) { at = 'in'; size = barW; }
       else if (right >= 44 + chip) { at = 'after'; size = right; }
       else if (chip && barW >= chip - 2) { at = 'in only'; size = barW; }
+      else if (chip && right >= chip - 6) { at = 'after only'; size = chip; }
+      p.used = p.from * w + barW + (at.startsWith('after') ? size : 0);
       const kind = kindOf(a);
       const full = [a.person, a.project, a.stage, range(a), tallyWords(a)].filter(Boolean).join(', ');
       return h('button', { class: `bar ${kind}`, type: 'button', 'data-id': a.id, title: full, 'aria-label': full, 'aria-pressed': 'false', style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
-        at && h('span', { class: `words ${at}`, style: `width:${size}px` }, at !== 'in only' && h('span', { class: 't' }, p.words), count != null && h('span', { class: 'n' }, String(count))));
+        at && h('span', { class: `words ${at}`, style: `width:${size}px` }, !at.endsWith('only') && h('span', { class: 't' }, p.words), count != null && h('span', { class: 'n' }, String(count))));
     });
-    return h('div', { class: 'track', style: `width:${width}px;min-height:${Math.max(1, lanes.length) * LANE + 8}px;--week:${7 * w}px;--day:${w}px` }, bars);
+    return h('div', { class: far ? 'track far' : 'track', style: `width:${width}px;min-height:${Math.max(1, lanes.length) * LANE + 8}px;--week:${7 * w}px;--day:${w}px` }, bars);
   };
 
-  const box = h('div', { class: 'gantt', style: `--side:${side}px`, tabindex: '0', role: 'group', 'aria-label': 'Schedule timeline' },
+  const box = h('div', { class: 'gantt', style: `--side:${side}px;--head:${head}px`, tabindex: '0', role: 'group', 'aria-label': 'Schedule timeline' },
     h('div', { class: 'inner', style: `width:${side + width}px` },
       h('div', { class: 'grow ghead' }, h('div', { class: 'side' }, corner),
         h('div', { class: 'track', style: `width:${width}px` },
-          weeks.map((d) => h('span', { class: 'wk', style: `left:${d * w}px` }, day(addDays(first, d)))),
+          quarters.length ? fits(quarters, 'quarter').map((k) => h('span', { class: 'wk q', style: `left:${k.d * w}px` }, k.quarter)) : null,
+          fits(ticks, 'text').map((k) => h('span', { class: 'wk', style: `left:${k.d * w}px` }, k.text)),
           h('span', { class: 'pill', style: `left:${(now + 0.5) * w}px` }, 'Today'))),
       rows.map((r) => h('div', { class: 'grow' },
         h('div', { class: 'side' }, r.open ? h('button', { class: 'name', type: 'button', onclick: r.open }, r.label) : h('span', { class: 'name' }, r.label), r.sub && h('span', { class: 'soft' }, r.sub)),
         track(r.items))),
+      far && ticks.slice(1).map((k) => h('div', { class: quarters.includes(k) ? 'tick q' : 'tick', style: `left:${side + k.d * w}px` })),
       h('div', { class: 'today', style: `left:${side + (now + 0.5) * w}px` })));
-  // On narrow screens start at today instead of last week.
-  if (inner < width - 1) requestAnimationFrame(() => { box.scrollLeft = Math.max(0, (now - 1) * w); });
-  return box;
+  // When it doesn't all fit, start at today instead of last week.
+  if (inner < width - 1) requestAnimationFrame(() => { box.scrollLeft = Math.max(0, now * w - Math.max(w, 40)); });
+  return h('div', {}, rows.length ? box : h('div', { class: 'panel msg soft' }, `Nothing is scheduled through ${day(last)}.`),
+    beyond > 0 && h('p', { class: 'soft more' }, `${plural(beyond, 'assignment starts', 'assignments start')} after ${day(last)}. ${zoom === 'quarter' ? '' : `View by ${far ? 'quarters' : 'months or quarters'} to see further ahead.`}`));
 }
 
 const legend = () => h('div', { class: 'legend soft' },
@@ -285,7 +323,7 @@ function mine() {
   const who = S.person || S.me;
   if (!who) {
     return h('div', { class: 'panel narrow' }, h('h2', {}, `${S.login}, you're not on the schedule right now`),
-      h('p', { class: 'soft' }, "Nothing is assigned to your name from last week through the next 60 days. You can still look at someone else's schedule."),
+      h('p', { class: 'soft' }, "Nothing is assigned to your name right now. You can still look at someone else's schedule."),
       h('div', { class: 'tools' }, picker('Pick a person'), h('button', { class: 'btn', type: 'button', onclick: () => { S.view = 'people'; render(); } }, 'See everyone')));
   }
   const all = S.items.filter((a) => a.person === who);
@@ -298,7 +336,7 @@ function mine() {
     h('div', { class: 'who' }, h('h2', {}, who), off.some(live) && h('span', { class: 'off' }, 'On vacation today'),
       S.person && S.person !== S.me && h('button', { class: 'link', type: 'button', onclick: () => { S.person = ''; render(); } }, S.me ? 'Back to my schedule' : 'Pick someone else'),
       h('button', { class: 'btn main push', type: 'button', onclick: () => suggest(who) }, 'Something missing?')),
-    h('p', { class: 'nowline' }, on.length ? ['Today: ', h('b', {}, on.map((a) => a.project + (a.stage ? ` (${a.stage})` : '')).join(', '))] : 'Nothing scheduled today.'),
+    h('div', { class: 'zoomrow' }, h('p', { class: 'nowline' }, on.length ? ['Today: ', h('b', {}, on.map((a) => a.project + (a.stage ? ` (${a.stage})` : '')).join(', '))] : 'Nothing scheduled today.'), zoomPicker()),
     timeline(rows, (a) => (work(a) ? a.stage || shortName(a.project) : 'Vacation'), 'Project'),
     legend(),
     h('div', { class: 'narrow' },
@@ -314,7 +352,7 @@ function everyone(list) {
     if (q && !n.toLowerCase().includes(q) && !items.some((a) => a.end >= S.today && a.project.toLowerCase().includes(q))) return null;
     return { label: n, sub: (items.find((a) => a.disc) || {}).disc, items, open: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } };
   }).filter(Boolean);
-  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Vacation'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
+  return rows.length ? h('div', {}, h('div', { class: 'zoomrow' }, legend(), zoomPicker()), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Vacation'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
 }
 
 function projects(list) {
@@ -323,7 +361,7 @@ function projects(list) {
     .filter((r) => r.items.some((a) => a.end >= S.today))
     .filter((r) => !q || r.label.toLowerCase().includes(q) || r.items.some((a) => a.person.toLowerCase().includes(q)))
     .sort((a, b) => a.label.localeCompare(b.label));
-  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => [a.person, a.stage].filter(Boolean).join(', '), 'Project')) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
+  return rows.length ? h('div', {}, h('div', { class: 'zoomrow' }, legend(), zoomPicker()), timeline(rows, (a) => [a.person, a.stage].filter(Boolean).join(', '), 'Project')) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
 }
 
 function body() {

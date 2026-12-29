@@ -40,19 +40,25 @@ ul{list-style:none;margin:0;padding:0}
 .inner{position:relative;min-width:100%}
 .grow{display:flex;border-top:1px solid var(--line)}
 .ghead{position:sticky;top:0;z-index:4;background:var(--card);border-top:0;box-shadow:0 1px 0 var(--line)}
-.ghead .side{font-weight:600;font-size:13px;color:var(--soft);padding:22px 12px 6px}
-.ghead .track{height:46px;align-self:flex-start;background:none}
+.ghead .side{font-weight:600;font-size:13px;color:var(--soft);padding:0 12px 6px;justify-content:flex-end}
+.ghead .track{height:var(--head);align-self:flex-start;background:none}
 .wk{position:absolute;bottom:6px;padding-left:4px;font-size:13px;color:var(--soft);white-space:nowrap}
 .side{position:sticky;left:0;z-index:3;flex:0 0 var(--side);width:var(--side);background:var(--card);border-right:1px solid var(--line);padding:8px 12px;display:flex;flex-direction:column;justify-content:center;font-size:13px}
 .side .soft{font-size:13px}
 .name{font-weight:600;font-size:14px;line-height:1.3;overflow-wrap:anywhere;background:none;border:0;padding:0;text-align:left}
 button.name{cursor:pointer}button.name:hover{text-decoration:underline}
 .track{position:relative;flex:none;background-image:linear-gradient(90deg,var(--grid) 1px,transparent 1px),linear-gradient(90deg,transparent calc(var(--day)*5),var(--bg) calc(var(--day)*5));background-size:var(--week) 100%}
+.wk.q{top:3px;bottom:auto;font-weight:700;color:var(--ink)}
+.track.far{background-image:none}
+.tick{position:absolute;top:var(--head);bottom:0;border-left:1px solid var(--grid);pointer-events:none}.tick.q{top:0;border-color:var(--past-line);z-index:1}
+.zoomrow{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 20px;margin-bottom:12px}.zoomrow>:first-child{flex:1 1 300px;margin:0}
+.zoom{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}.zoom select{color:var(--ink);font-size:15px}
+.more{margin:0 0 10px}
 .bar{position:absolute;z-index:2;height:26px;padding:0;border:1px solid;border-radius:4px;cursor:pointer;text-align:left;font:600 13px/24px Figtree,Roboto,"Segoe UI",system-ui,sans-serif;color:var(--ink)}
 .bar:hover,.bar[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:0}
 .words{position:absolute;top:0;padding:0 6px;display:flex;align-items:center;gap:5px;height:24px;white-space:nowrap}
 .words .t{overflow:hidden;text-overflow:ellipsis}
-.words.only{padding:0;justify-content:center}
+.words.only{padding:0;justify-content:center}.words.after.only{padding-left:3px;justify-content:flex-start}
 .n{flex:none;background:var(--ink);color:var(--card);border-radius:9px;padding:0 5px;font-size:12px;font-weight:700;line-height:17px;min-width:17px;text-align:center}
 .words.in{left:-1px}.words.after{left:100%}.words.before{right:100%;justify-content:flex-end}
 .on{background:var(--on);border-color:var(--on-line)}
@@ -60,8 +66,8 @@ button.name{cursor:pointer}button.name:hover{text-decoration:underline}
 .past{background:var(--past);border-color:var(--past-line)}
 .away{background:repeating-linear-gradient(135deg,var(--away) 0 4px,var(--card) 4px 8px);border-color:var(--past-line)}
 .away .words{color:var(--soft)}
-.today{position:absolute;top:46px;bottom:0;width:0;border-left:2px solid var(--red);margin-left:-1px;z-index:1;pointer-events:none}
-.pill{position:absolute;top:4px;transform:translateX(-50%);background:var(--red);color:var(--red-ink);font-size:12px;font-weight:700;line-height:18px;padding:0 7px;border-radius:4px}
+.today{position:absolute;top:var(--head);bottom:0;width:0;border-left:2px solid var(--red);margin-left:-1px;z-index:1;pointer-events:none}
+.pill{position:absolute;top:calc(var(--head) - 42px);transform:translateX(-50%);background:var(--red);color:var(--red-ink);font-size:12px;font-weight:700;line-height:18px;padding:0 7px;border-radius:4px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 12px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i{width:20px;height:13px;border-width:1px;border-style:solid;border-radius:3px}
@@ -91,3 +97,5 @@ button.name{cursor:pointer}button.name:hover{text-decoration:underline}
 [hidden]{display:none!important}
 @media(max-width:560px){.wrap{padding:14px 16px 40px}h1{font-size:24px}nav{gap:18px}.tools input,.tools select{flex:1 1 100%}.push{margin-left:0}#shade{align-items:flex-end;padding:0}#detail{border-radius:12px 12px 0 0;padding:16px 16px 20px}.sw-page{display:none}}
 .tools .btn{height:42px}
+
+@media(pointer:coarse){.bar::before{content:"";position:absolute;inset:-3px -6px}}
