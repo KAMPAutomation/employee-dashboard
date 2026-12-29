@@ -5,7 +5,7 @@ const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
 const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny' };
 const DISCS = ['Mechanical', 'Controls', 'Assembly', 'Application'];
 
-const S = { items: null, error: '', view: 'mine', me: '', login: '', person: '', q: '', disc: '', today: '' };
+const S = { items: null, error: '', view: 'mine', me: '', login: '', opened: false, person: '', q: '', disc: '', today: '' };
 const root = document.getElementById('app');
 
 const h = (tag, props = {}, ...kids) => {
@@ -71,7 +71,11 @@ async function load() {
       return { id: i.id, project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
     S.login = d.me.name;
+    const opening = !S.opened;
     S.me = matchPerson(S.login, names());
+    // People with nothing scheduled, such as managers, start on Everyone.
+    if (opening && !S.me) S.view = 'people';
+    S.opened = true;
     S.error = '';
   } catch (e) {
     console.error(e);
