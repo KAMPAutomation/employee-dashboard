@@ -211,8 +211,8 @@ function timeline(rows, text, corner) {
       const chip = count == null ? 0 : textWidth(String(count)) + 16;
       const need = textWidth(words) + 14 + chip;
       const barW = (to - from + 1) * w - 2;
-      // Keep room beside a short bar for its words, so current and coming work is always labelled.
-      const held = need <= barW || a.end < S.today ? to : to + Math.ceil(Math.min(need, 170) / w);
+      // Keep room beside a short bar for its words, so current and coming work, and any bar with activity, is always labelled.
+      const held = need <= barW || (a.end < S.today && !count) ? to : to + Math.ceil(Math.min(need, 170) / w);
       let n = lanes.findIndex((l) => l[l.length - 1].held < from);
       if (n < 0) { n = lanes.length; lanes.push([]); }
       const p = { a, from, to, held, n, words, count, chip, need, barW };
