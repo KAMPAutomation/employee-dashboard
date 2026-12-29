@@ -2,7 +2,7 @@ import mondaySdk from 'monday-sdk-js';
 const monday = mondaySdk();
 const BOARD = '18445759690';
 const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
-const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny' };
+const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny', key: 'text_mmafdb2b' };
 const DISCS = ['Mechanical', 'Controls', 'Assembly', 'Application'];
 
 const S = { items: null, error: '', view: 'mine', me: '', login: '', opened: false, person: '', q: '', disc: '', today: '' };
@@ -68,7 +68,7 @@ async function load() {
     S.items = raw.map((i) => {
       const v = Object.fromEntries(i.column_values.map((c) => [c.id, c.text || '']));
       const [start, end] = v[COL.dates].split(' - ');
-      return { id: i.id, project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
+      return { id: i.id, row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
     S.login = d.me.name;
     const opening = !S.opened;
@@ -89,7 +89,10 @@ async function load() {
 
 function suggest(person, a) {
   const p = new URLSearchParams({ r: 'use1', person });
-  if (a) p.set('current', [a.project, a.stage, range(a)].filter(Boolean).join(', '));
+  if (a) {
+    p.set('current', [a.project, a.stage, range(a)].filter(Boolean).join(', '));
+    p.set('row', a.row);
+  }
   monday.execute('openLinkInTab', { url: `${FORM}?${p}` });
 }
 
