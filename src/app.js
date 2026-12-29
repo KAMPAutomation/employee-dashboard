@@ -1,11 +1,14 @@
 import mondaySdk from 'monday-sdk-js';
+import { ownActivity } from './activity.js';
 const monday = mondaySdk();
 const BOARD = '18445759690';
 const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
-const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny', key: 'text_mmafdb2b', posts: 'numeric_mmag9naf', edits: 'numeric_mmag7j63' };
+const COL = { person: 'text_mmafg4ra', disc: 'text_mmafpmpq', type: 'text_mmafyz2x', stage: 'text_mmafwmwh', dates: 'timerange_mmafm5ny', key: 'text_mmafdb2b' };
+// Everyone's counts. Private: monday returns nothing here unless the viewer has been given this board.
+const COUNTS = { board: '18445768512', key: 'text_mmag8szt', posts: 'numeric_mmagemj', edits: 'numeric_mmaggeyv' };
 const DISCS = ['Mechanical', 'Controls', 'Assembly', 'Application'];
 
-const S = { items: null, error: '', view: 'mine', me: '', login: '', opened: false, person: '', q: '', disc: '', today: '' };
+const S = { items: null, error: '', view: 'mine', me: '', login: '', opened: false, seesAll: false, own: null, ownAt: 0, person: '', q: '', disc: '', today: '' };
 const root = document.getElementById('app');
 
 const h = (tag, props = {}, ...kids) => {
@@ -68,16 +71,17 @@ async function load() {
     S.items = raw.map((i) => {
       const v = Object.fromEntries(i.column_values.map((c) => [c.id, c.text || '']));
       const [start, end] = v[COL.dates].split(' - ');
-      const num = (c) => (v[c] === '' || v[c] == null ? null : Number(v[c]));
-      return { posts: num(COL.posts), edits: num(COL.edits), id: i.id, row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
+      return { posts: null, edits: null, id: i.id, key: v[COL.key], row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
     S.login = d.me.name;
+    S.meId = d.me.id;
     const opening = !S.opened;
     S.me = matchPerson(S.login, names());
     // People with nothing scheduled, such as managers, start on Everyone.
     if (opening && !S.me) S.view = 'people';
     S.opened = true;
     S.error = '';
+    await addCounts();
   } catch (e) {
     console.error(e);
     S.error = e.message === 'NOACCESS'
@@ -86,6 +90,42 @@ async function load() {
   }
   S.today = todayISO();
   render();
+}
+
+// Managers get everyone's counts from the private board. Anyone else gets only their own, counted with their own login.
+async function addCounts() {
+  try {
+    const cols = JSON.stringify([COUNTS.key, COUNTS.posts, COUNTS.edits]);
+    const { boards } = await api(`query{boards(ids:[${COUNTS.board}]){items_page(limit:500){items{column_values(ids:${cols}){id text}}}}}`);
+    S.seesAll = !!(boards && boards.length);
+    if (S.seesAll) {
+      const byKey = new Map(boards[0].items_page.items.map((i) => {
+        const v = Object.fromEntries(i.column_values.map((c) => [c.id, c.text]));
+        return [v[COUNTS.key], v];
+      }));
+      for (const a of S.items) {
+        const v = byKey.get(a.key);
+        if (v && v[COUNTS.posts]) Object.assign(a, { posts: Number(v[COUNTS.posts]), edits: Number(v[COUNTS.edits]) });
+      }
+      return;
+    }
+  } catch (e) {
+    console.error(e);
+    S.seesAll = false;
+  }
+  applyOwn();
+  if (S.me && Date.now() - S.ownAt > 30 * 60 * 1000) {
+    S.ownAt = Date.now();
+    // Slower, so the schedule shows first and the numbers fill in.
+    ownActivity(api, S.meId, S.items.filter((a) => a.person === S.me).map((a) => ({ ...a, id: a.key })), todayISO())
+      .then((own) => { S.own = own; applyOwn(); if (!selected && !(document.activeElement && document.activeElement.type === 'search')) render(); })
+      .catch((e) => { console.error(e); S.ownAt = 0; });
+  }
+}
+
+function applyOwn() {
+  if (!S.own) return;
+  for (const a of S.items) if (a.person === S.me && S.own[a.key]) Object.assign(a, S.own[a.key]);
 }
 
 function suggest(person, a) {
@@ -217,7 +257,7 @@ function timeline(rows, text, corner) {
 const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
   h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Time off'),
-  h('span', {}, h('b', { class: 'n' }, '12'), "Posts and task edits on the project's TT board during the bar's dates"),
+  (S.seesAll || S.me) && h('span', {}, h('b', { class: 'n' }, '12'), S.seesAll ? "Posts and task edits on the project's TT board during the bar's dates" : "Your posts and task edits on the project's TT board. Only you and managers see these."),
   h('span', {}, 'Click a bar for details or to suggest an edit.'));
 
 const byProject = (list, make) => {
