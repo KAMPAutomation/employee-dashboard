@@ -71,7 +71,7 @@ async function load() {
     S.items = raw.map((i) => {
       const v = Object.fromEntries(i.column_values.map((c) => [c.id, c.text || '']));
       const [start, end] = v[COL.dates].split(' - ');
-      return { posts: null, edits: null, id: i.id, key: v[COL.key], row: v[COL.key].split(':')[0], project: i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
+      return { posts: null, edits: null, id: i.id, key: v[COL.key], row: v[COL.key].split(':')[0], project: v[COL.type] === 'Time off' ? 'Vacation' : i.name, person: v[COL.person], disc: v[COL.disc], type: v[COL.type], stage: v[COL.stage], start, end: end || start };
     }).filter((a) => a.person && a.start).sort((a, b) => a.start.localeCompare(b.start) || a.project.localeCompare(b.project));
     S.login = d.me.name;
     S.meId = d.me.id;
@@ -256,7 +256,7 @@ function timeline(rows, text, corner) {
 
 const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
-  h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Time off'),
+  h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Vacation'),
   (S.seesAll || S.me) && h('span', {}, h('b', { class: 'n' }, '12'), S.seesAll ? "Posts and task edits on the project's TT board during the bar's dates" : "Your posts and task edits on the project's TT board. Only you and managers see these."),
   h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a bar for details or to suggest an edit.' : 'Click a bar for details or to suggest an edit.'));
 
@@ -278,13 +278,13 @@ function mine() {
   const on = all.filter((a) => work(a) && live(a));
   const rows = byProject(all.filter(work), ([label, items]) => ({ label, items }));
   const off = all.filter((a) => !work(a));
-  if (off.length) rows.push({ label: 'Time off', items: off });
+  if (off.length) rows.push({ label: 'Vacation', items: off });
   return h('div', {},
-    h('div', { class: 'who' }, h('h2', {}, who), off.some(live) && h('span', { class: 'off' }, 'Off today'),
+    h('div', { class: 'who' }, h('h2', {}, who), off.some(live) && h('span', { class: 'off' }, 'On vacation today'),
       S.person && S.person !== S.me && h('button', { class: 'link', type: 'button', onclick: () => { S.person = ''; render(); } }, S.me ? 'Back to my schedule' : 'Pick someone else'),
       h('button', { class: 'btn main push', type: 'button', onclick: () => suggest(who) }, 'Something missing?')),
     h('p', { class: 'nowline' }, on.length ? ['Today: ', h('b', {}, on.map((a) => a.project + (a.stage ? ` (${a.stage})` : '')).join(', '))] : 'Nothing scheduled today.'),
-    timeline(rows, (a) => (work(a) ? a.stage || shortName(a.project) : 'Off'), 'Project'),
+    timeline(rows, (a) => (work(a) ? a.stage || shortName(a.project) : 'Vacation'), 'Project'),
     legend(),
     h('div', { class: 'narrow' },
       panel('Last week', `${day(wk.start)} to ${day(wk.end)}. Is this what you worked on?`, all.filter((a) => a.start <= wk.end && a.end >= wk.start), 'Nothing was scheduled last week.', who),
@@ -299,7 +299,7 @@ function everyone(list) {
     if (q && !n.toLowerCase().includes(q) && !items.some((a) => a.end >= S.today && a.project.toLowerCase().includes(q))) return null;
     return { label: n, sub: (items.find((a) => a.disc) || {}).disc, items, open: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } };
   }).filter(Boolean);
-  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Off'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
+  return rows.length ? h('div', {}, legend(), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Vacation'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
 }
 
 function projects(list) {
