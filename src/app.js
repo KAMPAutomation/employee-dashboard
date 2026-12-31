@@ -154,7 +154,7 @@ function panel(title, note, list, empty, person, cls) {
     list.length
       ? h('ul', { class: 'rows' }, list.map((a) => h('li', {},
         h('div', { class: 'txt' }, h('div', { class: 'proj' }, a.project), h('div', { class: 'soft' }, detail(a), tally(a) != null && h('div', {}, tallyWords(a)))),
-        h('button', { class: 'btn', type: 'button', 'aria-label': `Suggest an edit to ${a.project}, ${range(a)}`, onclick: () => select(a) }, 'Suggest an edit'))))
+        work(a) && h('button', { class: 'btn', type: 'button', 'aria-label': `Suggest an edit to ${a.project}, ${range(a)}`, onclick: () => select(a) }, 'Suggest an edit'))))
       : h('div', { class: 'soft' }, empty));
 }
 
@@ -174,14 +174,15 @@ const addDays = (iso, n) => new Date(utc(iso).getTime() + n * DAY).toISOString()
 const shortName = (p) => { const m = p.match(/^(.*?)[\s-]*\d{7}(?:\/\d{7})*\s*(.*)$/); return m ? (m[2] || m[1]).trim() : p; };
 
 let selected = null;
-function select(a) { selected = selected && selected.id === a.id ? null : a; showDetail(); }
+// Vacation can't be changed from here, so its bars don't open.
+function select(a) { if (!work(a)) return; selected = selected && selected.id === a.id ? null : a; showDetail(); }
 
 const shut = () => { const id = selected && selected.id; selected = null; showDetail(); const b = [...document.querySelectorAll('.bar')].find((x) => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); };
 
 function showDetail() {
   const old = document.getElementById('shade');
   if (old) old.remove();
-  document.querySelectorAll('.bar').forEach((b) => b.setAttribute('aria-pressed', String(!!selected && b.dataset.id === selected.id)));
+  document.querySelectorAll('button.bar').forEach((b) => b.setAttribute('aria-pressed', String(!!selected && b.dataset.id === selected.id)));
   if (!selected) return;
   const a = selected;
   const { box, draw } = slideWindow({
@@ -285,7 +286,7 @@ function timeline(rows, text, corner) {
       p.used = p.from * w + barW + (at.startsWith('after') ? size : 0);
       const kind = kindOf(a);
       const full = [a.person, a.project, a.stage, range(a), tallyWords(a)].filter(Boolean).join(', ');
-      return h('button', { class: `bar ${kind}`, type: 'button', 'data-id': a.id, title: full, 'aria-label': full, 'aria-pressed': 'false', style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
+      return h(work(a) ? 'button' : 'div', { class: `bar ${kind}`, ...(work(a) ? { type: 'button', 'aria-pressed': 'false' } : { role: 'img' }), 'data-id': a.id, title: full, 'aria-label': full, style: `left:${p.from * w + 1}px;top:${p.n * LANE + 7}px;width:${barW}px`, onclick: () => select(a) },
         at && h('span', { class: `words ${at}`, style: `width:${size}px` }, !at.endsWith('only') && h('span', { class: 't' }, p.words), count != null && h('span', { class: 'n' }, String(count))));
     });
     return h('div', { class: far ? 'track far' : 'track', style: `width:${width}px;min-height:${Math.max(1, lanes.length) * LANE + 8}px;--week:${7 * w}px;--day:${w}px` }, bars);
@@ -313,7 +314,7 @@ const legend = () => h('div', { class: 'legend soft' },
   h('span', {}, h('i', { class: 'on' }), 'On it now'), h('span', {}, h('i', { class: 'next' }), 'Coming up'),
   h('span', {}, h('i', { class: 'past' }), 'Finished'), h('span', {}, h('i', { class: 'away' }), 'Vacation'),
   (S.seesAll || S.me) && h('span', {}, h('b', { class: 'n' }, '12'), S.seesAll ? "Posts and task edits on the project's TT board during the bar's dates" : "Your posts and task edits on the project's TT board. Only you and managers see these."),
-  h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a bar to see details or suggest different dates.' : 'Click a bar to see details or suggest different dates.'));
+  h('span', {}, matchMedia('(pointer: coarse)').matches ? 'Tap a project bar to see details or suggest different dates.' : 'Click a project bar to see details or suggest different dates.'));
 
 const byProject = (list, make) => {
   const map = new Map();
