@@ -112,3 +112,5 @@ button.name{cursor:pointer}button.name:hover{text-decoration:underline}
 .wk-reply{margin:10px 0 0 14px;padding-left:12px;border-left:3px solid var(--line)}
 .wk-answer{display:flex;gap:8px;margin-top:10px}.wk-answer input{flex:1;min-width:0;height:38px;padding:0 12px}
 @media(max-width:900px){.wk-cols{grid-template-columns:minmax(0,1fr)}nav{overflow-x:auto}}
+.weekly{margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
+.sub>span{display:block}.sub .late{color:var(--red);font-weight:600}

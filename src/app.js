@@ -299,7 +299,7 @@ function timeline(rows, text, corner) {
           fits(ticks, 'text').map((k) => h('span', { class: 'wk', style: `left:${k.d * w}px` }, k.text)),
           h('span', { class: 'pill', style: `left:${(now + 0.5) * w}px` }, 'Today'))),
       rows.map((r) => h('div', { class: 'grow' },
-        h('div', { class: 'side' }, r.open ? h('button', { class: 'name', type: 'button', onclick: r.open }, r.label) : h('span', { class: 'name' }, r.label), r.sub && h('span', { class: 'soft' }, r.sub)),
+        h('div', { class: 'side' }, r.open ? h('button', { class: 'name', type: 'button', onclick: r.open }, r.label) : h('span', { class: 'name' }, r.label), r.sub && h('span', { class: 'soft sub' }, r.sub)),
         track(r.items))),
       far && ticks.slice(1).map((k) => h('div', { class: quarters.includes(k) ? 'tick q' : 'tick', style: `left:${side + k.d * w}px` })),
       h('div', { class: 'today', style: `left:${side + (now + 0.5) * w}px` })));
@@ -324,9 +324,9 @@ const byProject = (list, make) => {
 function mine() {
   const who = S.person || S.me;
   if (!who) {
-    return h('div', { class: 'panel narrow' }, h('h2', {}, `${S.login}, you're not on the schedule right now`),
+    return h('div', {}, h('div', { class: 'panel narrow' }, h('h2', {}, `${S.login}, you're not on the schedule right now`),
       h('p', { class: 'soft' }, "Nothing is assigned to your name right now. You can still look at someone else's schedule."),
-      h('div', { class: 'tools' }, picker('Pick a person'), h('button', { class: 'btn', type: 'button', onclick: () => { S.view = 'people'; render(); } }, 'See everyone')));
+      h('div', { class: 'tools' }, picker('Pick a person'), h('button', { class: 'btn', type: 'button', onclick: () => { S.view = 'people'; render(); } }, 'See everyone'))), weekly.section(S.login, null));
   }
   const all = S.items.filter((a) => a.person === who);
   const wk = lastWeek(S.today);
@@ -334,6 +334,10 @@ function mine() {
   const rows = byProject(all.filter(work), ([label, items]) => ({ label, items }));
   const off = all.filter((a) => !work(a));
   if (off.length) rows.push({ label: 'Vacation', items: off });
+  const last = panel('Last week', `${day(wk.start)} to ${day(wk.end)}. Is this what you worked on?`, all.filter((a) => a.start <= wk.end && a.end >= wk.start), 'Nothing was scheduled last week.', who);
+  const note = h('p', { class: 'soft' }, 'Suggestions are reviewed before anything on the schedule changes.');
+  // Engineers with a project update board post their weekly update here, next to their schedule.
+  const update = weekly.section(who, h('div', {}, last, note));
   return h('div', {},
     h('div', { class: 'who' }, h('h2', {}, who), off.some(live) && h('span', { class: 'off' }, 'On vacation today'),
       S.person && S.person !== S.me && h('button', { class: 'link', type: 'button', onclick: () => { S.person = ''; render(); } }, S.me ? 'Back to my schedule' : 'Pick someone else'),
@@ -341,9 +345,7 @@ function mine() {
     h('div', { class: 'zoomrow' }, h('p', { class: 'nowline' }, on.length ? ['Today: ', h('b', {}, on.map((a) => a.project + (a.stage ? ` (${a.stage})` : '')).join(', '))] : 'Nothing scheduled today.'), zoomPicker()),
     timeline(rows, (a) => (work(a) ? a.stage || shortName(a.project) : 'Vacation'), 'Project'),
     legend(),
-    h('div', { class: 'narrow' },
-      panel('Last week', `${day(wk.start)} to ${day(wk.end)}. Is this what you worked on?`, all.filter((a) => a.start <= wk.end && a.end >= wk.start), 'Nothing was scheduled last week.', who),
-      h('p', { class: 'soft' }, 'Suggestions are reviewed before anything on the schedule changes.')));
+    update || h('div', { class: 'narrow' }, last, note));
 }
 
 function everyone(list) {
@@ -352,7 +354,7 @@ function everyone(list) {
     const items = list.filter((a) => a.person === n);
     if (!items.some((a) => a.end >= S.today)) return null;
     if (q && !n.toLowerCase().includes(q) && !items.some((a) => a.end >= S.today && a.project.toLowerCase().includes(q))) return null;
-    return { label: n, sub: (items.find((a) => a.disc) || {}).disc, items, open: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } };
+    return { label: n, sub: [(items.find((a) => a.disc) || {}).disc, weekly.status(n)], items, open: () => { S.person = n; S.view = 'mine'; render(); scrollTo(0, 0); } };
   }).filter(Boolean);
   return rows.length ? h('div', {}, h('div', { class: 'zoomrow' }, legend(), zoomPicker()), timeline(rows, (a) => (work(a) ? shortName(a.project) : 'Vacation'), 'Person')) : h('div', { class: 'panel msg soft' }, 'No one matches that search.');
 }
@@ -366,12 +368,12 @@ function projects(list) {
   return rows.length ? h('div', {}, h('div', { class: 'zoomrow' }, legend(), zoomPicker()), timeline(rows, (a) => [a.person, a.stage].filter(Boolean).join(', '), 'Project')) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
 }
 
-const weekly = createWeekly({ h, api, day, today: () => S.today, me: () => ({ id: S.meId, name: S.login }), matchPerson, schedule: (p) => { const n = matchPerson(p, names()); return S.items.filter((a) => a.person === n && work(a)); }, redraw: () => { if (S.view === 'weekly' || !document.querySelector('nav [data-tab=weekly]')) render(); } });
+const thisWeek = () => { const w = lastWeek(S.today); return { start: w.start, end: addDays(w.end, 7) }; };
+const weekly = createWeekly({ h, api, day, today: () => S.today, weeks: thisWeek, me: () => ({ id: S.meId, name: S.login }), matchPerson, schedule: (p) => { const n = matchPerson(p, names()); return S.items.filter((a) => a.person === n && work(a)); }, redraw: () => { if (selected || !S.items) return; if (S.view === 'mine') render(); else if (S.view === 'people' && !(document.activeElement && document.activeElement.type === 'search')) refreshBody(); } });
 
 function body() {
   if (!S.items) return h('div', { class: 'panel msg soft' }, S.error || 'Loading the schedule…');
   if (S.view === 'mine') return mine();
-  if (S.view === 'weekly') return weekly.view();
   const list = S.items.filter((a) => !S.disc || a.disc.startsWith(S.disc));
   return S.view === 'people' ? everyone(list) : projects(list);
 }
@@ -387,9 +389,9 @@ function render() {
     h('header', {}, h('h1', {}, 'Employee Dashboard'),
       h('span', { class: 'date' }, S.today ? utc(S.today).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) : ''),
       h('span', { class: 'soft push' }, 'Updated hourly')),
-    h('nav', { 'aria-label': 'Views' }, tab('mine', 'My schedule'), tab('people', 'Everyone'), tab('projects', 'Projects'), weekly.has() && tab('weekly', 'Weekly update')),
+    h('nav', { 'aria-label': 'Views' }, tab('mine', 'My schedule'), tab('people', 'Everyone'), tab('projects', 'Projects')),
     S.items && S.error && h('div', { class: 'panel soft' }, S.error),
-    S.items && S.view !== 'mine' && S.view !== 'weekly' && h('div', { class: 'tools' },
+    S.items && S.view !== 'mine' && h('div', { class: 'tools' },
       h('input', { type: 'search', placeholder: 'Search name or project', 'aria-label': 'Search name or project', value: S.q, oninput: (e) => { S.q = e.target.value; refreshBody(); } }),
       h('select', { 'aria-label': 'Discipline', onchange: (e) => { S.disc = e.target.value; refreshBody(); } },
         h('option', { value: '' }, 'All disciplines'), DISCS.map((d) => h('option', { value: d, selected: S.disc === d }, d === 'Application' ? 'Application Engineering' : d)))),
