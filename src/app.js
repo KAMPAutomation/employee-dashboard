@@ -1,6 +1,7 @@
 import mondaySdk from 'monday-sdk-js';
 import { ownActivity } from './activity.js';
 import { slideWindow, suggestionText } from './slide.js';
+import { createWeekly } from './weekly.js';
 const monday = mondaySdk();
 const BOARD = '18445759690';
 const FORM = 'https://forms.monday.com/forms/6abfcc7117d82a919767dc4ec5d227cb';
@@ -18,7 +19,7 @@ const h = (tag, props = {}, ...kids) => {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
-    else if (k === 'value') el.value = v;
+    else if (k === 'value') { if (tag === 'textarea') el.textContent = v; el.value = v; }
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const kid of kids.flat(9)) if (kid != null && kid !== false) el.append(kid);
@@ -84,6 +85,7 @@ async function load() {
     S.opened = true;
     S.error = '';
     await addCounts();
+    weekly.load();
   } catch (e) {
     console.error(e);
     S.error = e.message === 'NOACCESS'
@@ -364,9 +366,12 @@ function projects(list) {
   return rows.length ? h('div', {}, h('div', { class: 'zoomrow' }, legend(), zoomPicker()), timeline(rows, (a) => [a.person, a.stage].filter(Boolean).join(', '), 'Project')) : h('div', { class: 'panel msg soft' }, 'No projects match that search.');
 }
 
+const weekly = createWeekly({ h, api, day, today: () => S.today, me: () => ({ id: S.meId, name: S.login }), matchPerson, schedule: (p) => { const n = matchPerson(p, names()); return S.items.filter((a) => a.person === n && work(a)); }, redraw: () => { if (S.view === 'weekly' || !document.querySelector('nav [data-tab=weekly]')) render(); } });
+
 function body() {
   if (!S.items) return h('div', { class: 'panel msg soft' }, S.error || 'Loading the schedule…');
   if (S.view === 'mine') return mine();
+  if (S.view === 'weekly') return weekly.view();
   const list = S.items.filter((a) => !S.disc || a.disc.startsWith(S.disc));
   return S.view === 'people' ? everyone(list) : projects(list);
 }
@@ -376,15 +381,15 @@ function refreshBody() { selected = null; const b = body(); out.replaceWith(b); 
 
 function render() {
   selected = null;
-  const tab = (id, label) => h('button', { type: 'button', 'aria-current': String(S.view === id), onclick: () => { S.view = id; S.person = ''; render(); } }, label);
+  const tab = (id, label) => h('button', { type: 'button', 'data-tab': id, 'aria-current': String(S.view === id), onclick: () => { S.view = id; S.person = ''; render(); } }, label);
   out = body();
   root.replaceChildren(h('div', { class: 'wrap' },
     h('header', {}, h('h1', {}, 'Employee Dashboard'),
       h('span', { class: 'date' }, S.today ? utc(S.today).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) : ''),
       h('span', { class: 'soft push' }, 'Updated hourly')),
-    h('nav', { 'aria-label': 'Views' }, tab('mine', 'My schedule'), tab('people', 'Everyone'), tab('projects', 'Projects')),
+    h('nav', { 'aria-label': 'Views' }, tab('mine', 'My schedule'), tab('people', 'Everyone'), tab('projects', 'Projects'), weekly.has() && tab('weekly', 'Weekly update')),
     S.items && S.error && h('div', { class: 'panel soft' }, S.error),
-    S.items && S.view !== 'mine' && h('div', { class: 'tools' },
+    S.items && S.view !== 'mine' && S.view !== 'weekly' && h('div', { class: 'tools' },
       h('input', { type: 'search', placeholder: 'Search name or project', 'aria-label': 'Search name or project', value: S.q, oninput: (e) => { S.q = e.target.value; refreshBody(); } }),
       h('select', { 'aria-label': 'Discipline', onchange: (e) => { S.disc = e.target.value; refreshBody(); } },
         h('option', { value: '' }, 'All disciplines'), DISCS.map((d) => h('option', { value: d, selected: S.disc === d }, d === 'Application' ? 'Application Engineering' : d)))),
@@ -397,7 +402,7 @@ S.today = todayISO();
 render();
 load();
 // Don't redraw while someone is typing in the search box or has a bar open.
-setInterval(() => { if (!selected && !(document.activeElement && document.activeElement.type === 'search')) load(); }, 10 * 60 * 1000);
+setInterval(() => { if (!selected && !weekly.typing() && !(document.activeElement && document.activeElement.type === 'search')) load(); }, 10 * 60 * 1000);
 let lastWidth = innerWidth, resizing;
 addEventListener('resize', () => { if (innerWidth === lastWidth) return; lastWidth = innerWidth; clearTimeout(resizing); resizing = setTimeout(() => { if (S.items) refreshBody(); }, 150); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) shut(); });
